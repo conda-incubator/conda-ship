@@ -66,9 +66,9 @@ dirs = "7"
 futures = "0.3"
 fs4 = "1.1"
 indicatif = "0.18"
-jiff = { version = "0.2", default-features = false, features = ["std"] }
+jiff = { version = "1.0", default-features = false, features = ["std"] }
 miette = { version = "7.6", features = ["fancy"] }
-object = { version = "0.40", default-features = false, features = [
+object = { version = "0.41", default-features = false, features = [
   "macho",
   "pe",
   "read_core",
@@ -98,7 +98,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 zstd = "0.14"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Security",
@@ -118,5 +118,5 @@ opt-level = "z"
 assert_cmd = "2"
 insta = { version = "1", features = ["yaml"] }
 predicates = "3"
-rstest = "0.27"
+rstest = "0.29"
 temp-env = "0.3"
