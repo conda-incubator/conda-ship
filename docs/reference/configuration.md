@@ -226,7 +226,10 @@ For the naming model behind `runtime-name`, `artifact-name`, `install-name`, and
 `freeze-base`
 : Whether bootstrap writes the existing CEP 22 marker to
   `<prefix>/conda-meta/frozen`. Defaults to `false`. When false, conda-ship
-  leaves any marker created by an installed package untouched.
+  leaves any marker created by an installed package untouched. The marker
+  message names the runtime and suggests `conda create` for user work. It also
+  lists `conda plugins install -n base PACKAGE` when the installed prefix has
+  conda 26.11 or later, and `conda self --help` when it has conda-self.
 
 ## `[tool.conda-ship.update]`
 

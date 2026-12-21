@@ -1,0 +1,7 @@
+---
+source: src/config.rs
+expression: contents
+---
+{
+  "message": "This base environment is managed by cs-template.\nCreate a new environment instead: conda create -n myenv\nTo install a plugin: conda plugins install -n base PACKAGE\nTo manage base: conda self --help"
+}
