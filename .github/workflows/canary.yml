@@ -69,7 +69,11 @@ jobs:
             exit 1
           fi
 
+      # Used only for its GitHub cache credentials: pixi's sccache does the
+      # compiling, and this action's release cannot read that server's stats.
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          disable_annotations: true
 
       - name: Build cs CLI
         run: pixi run -- cargo rustc --locked --release --bin cs -- -D warnings
@@ -241,7 +245,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # Used only for its GitHub cache credentials: maturin-action installs
+      # its own sccache and prints that server's stats.
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          disable_annotations: true
 
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
