@@ -512,7 +512,8 @@ fn write_configured_policy(prefix: &Path, spec: &RuntimeSpec) -> miette::Result<
         config::write_condarc(prefix, contents)?;
     }
     if spec.freeze_base {
-        config::write_frozen_with_message(prefix, &fleet_frozen_message(&spec.id))?;
+        let commands = policy::BaseCommands::detect(prefix);
+        config::write_frozen_with_message(prefix, &fleet_frozen_message(&spec.id, commands))?;
     }
     Ok(())
 }
@@ -740,13 +741,10 @@ fn clear_readonly_recursive(path: &Path) -> miette::Result<()> {
     Ok(())
 }
 
-fn fleet_frozen_message(id: &str) -> String {
-    format!(
-        "This base environment is managed by Fleet runtime {id}.\n\
-Create a new environment instead: conda create -n myenv\n\
-To reinstall: use the fleet caller that installed this runtime\n\
-To override: pass --override-frozen"
-    )
+fn fleet_frozen_message(id: &str, commands: policy::BaseCommands) -> String {
+    let mut message = policy::frozen_message_for(&format!("Fleet runtime {id}"), commands);
+    message.push_str("\nTo reinstall: use the fleet caller that installed this runtime");
+    message
 }
 
 #[cfg(test)]
@@ -951,6 +949,46 @@ packages: []
     }
 
     #[test]
+    fn test_fleet_frozen_message_lists_installed_base_commands() {
+        let message_for = |packages: &[(&str, &str)]| {
+            let tmp = TempDir::new().unwrap();
+            for (name, version) in packages {
+                policy::write_test_package_record(tmp.path(), name, version);
+            }
+            fleet_frozen_message("tool", policy::BaseCommands::detect(tmp.path()))
+        };
+
+        assert_eq!(
+            message_for(&[("conda", "26.11.0"), ("conda-self", "0.4.0")]),
+            "This base environment is managed by Fleet runtime tool.\n\
+Create a new environment instead: conda create -n myenv\n\
+To install a plugin: conda plugins install -n base PACKAGE\n\
+To manage base: conda self --help\n\
+To reinstall: use the fleet caller that installed this runtime"
+        );
+        assert_eq!(
+            message_for(&[("conda", "26.11.0")]),
+            "This base environment is managed by Fleet runtime tool.\n\
+Create a new environment instead: conda create -n myenv\n\
+To install a plugin: conda plugins install -n base PACKAGE\n\
+To reinstall: use the fleet caller that installed this runtime"
+        );
+        assert_eq!(
+            message_for(&[("conda", "26.9.0"), ("conda-self", "0.4.0")]),
+            "This base environment is managed by Fleet runtime tool.\n\
+Create a new environment instead: conda create -n myenv\n\
+To manage base: conda self --help\n\
+To reinstall: use the fleet caller that installed this runtime"
+        );
+        assert_eq!(
+            message_for(&[("conda", "26.9.0")]),
+            "This base environment is managed by Fleet runtime tool.\n\
+Create a new environment instead: conda create -n myenv\n\
+To reinstall: use the fleet caller that installed this runtime"
+        );
+    }
+
+    #[test]
     fn test_command_and_shim_name_validation() {
         assert!(validate_command_name("conda").is_ok());
         assert!(validate_command_name("python3.12").is_ok());
@@ -1016,12 +1054,13 @@ packages: []
             std::fs::read_to_string(configured.prefix.join(".condarc")).unwrap(),
             "channels:\n  - conda-forge\n"
         );
-        assert!(
-            configured
-                .prefix
-                .join("conda-meta")
-                .join("frozen")
-                .is_file()
+        let frozen: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(configured.prefix.join("conda-meta").join("frozen")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            frozen["message"],
+            fleet_frozen_message("tool", policy::BaseCommands::default())
         );
         let installer: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(configured.prefix.join(".installer.info")).unwrap(),

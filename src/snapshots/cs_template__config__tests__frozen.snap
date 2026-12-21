@@ -1,8 +1,7 @@
 ---
 source: src/config.rs
-assertion_line: 277
 expression: contents
 ---
 {
-  "message": "This base environment is managed by cs-template.\nCreate a new environment instead: conda create -n myenv\nTo override: pass --override-frozen"
+  "message": "This base environment is managed by cs-template.\nCreate a new environment instead: conda create -n myenv"
 }

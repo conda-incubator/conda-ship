@@ -5,6 +5,9 @@
 
 use std::env;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+use rattler_conda_types::Version;
 
 use crate::runtime_data;
 
@@ -241,18 +244,160 @@ fn expand_env_vars(path: &str) -> String {
     out
 }
 
-pub(crate) fn frozen_message() -> String {
-    format!(
-        "This base environment is managed by {display}.\n\
-Create a new environment instead: conda create -n myenv\n\
-To override: pass --override-frozen",
-        display = display_name(),
+/// Supported commands for changing `base` that a bootstrapped prefix offers.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct BaseCommands {
+    /// `conda plugins install`, added in conda 26.11.
+    pub(crate) conda_plugins: bool,
+    /// `conda self`, provided by conda-self.
+    pub(crate) conda_self: bool,
+}
+
+impl BaseCommands {
+    /// Read the installed package records in `prefix/conda-meta`.
+    ///
+    /// The hints are advisory, so unreadable records leave them out instead of
+    /// failing a bootstrap whose install already succeeded.
+    pub(crate) fn detect(prefix: &Path) -> Self {
+        let records =
+            rattler_conda_types::collect_minimal_prefix_records(prefix).unwrap_or_default();
+        let plugins_since = Version::from_str("26.11").expect("valid version literal");
+        let mut commands = Self::default();
+        for record in records {
+            match record.name.as_normalized() {
+                "conda" => commands.conda_plugins = *record.version >= plugins_since,
+                "conda-self" => commands.conda_self = true,
+                _ => {}
+            }
+        }
+        commands
+    }
+}
+
+/// CEP 22 marker message for a prefix managed by this runtime.
+pub(crate) fn frozen_message(commands: BaseCommands) -> String {
+    frozen_message_for(display_name(), commands)
+}
+
+/// CEP 22 marker message for a prefix managed by `manager`.
+///
+/// conda appends its own `--override-frozen` hint to this message, so the
+/// marker only lists the supported ways to change `base`.
+pub(crate) fn frozen_message_for(manager: &str, commands: BaseCommands) -> String {
+    let mut message = format!(
+        "This base environment is managed by {manager}.\n\
+Create a new environment instead: conda create -n myenv"
+    );
+    if commands.conda_plugins {
+        message.push_str("\nTo install a plugin: conda plugins install -n base PACKAGE");
+    }
+    if commands.conda_self {
+        message.push_str("\nTo manage base: conda self --help");
+    }
+    message
+}
+
+/// Write a minimal `conda-meta` package record for tests.
+#[cfg(test)]
+pub(crate) fn write_test_package_record(prefix: &Path, name: &str, version: &str) {
+    let conda_meta = prefix.join("conda-meta");
+    std::fs::create_dir_all(&conda_meta).unwrap();
+    std::fs::write(
+        conda_meta.join(format!("{name}-{version}-0.json")),
+        format!(r#"{{"name": "{name}", "version": "{version}", "build": "0", "files": []}}"#),
     )
+    .unwrap();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempfile::TempDir;
+
+    fn detect_with(packages: &[(&str, &str)]) -> BaseCommands {
+        let tmp = TempDir::new().unwrap();
+        for (name, version) in packages {
+            write_test_package_record(tmp.path(), name, version);
+        }
+        BaseCommands::detect(tmp.path())
+    }
+
+    #[test]
+    fn test_base_commands_with_conda_plugins_and_conda_self() {
+        let commands = detect_with(&[
+            ("python", "3.13.1"),
+            ("conda", "26.11.0"),
+            ("conda-self", "0.4.0"),
+        ]);
+        assert_eq!(
+            commands,
+            BaseCommands {
+                conda_plugins: true,
+                conda_self: true,
+            }
+        );
+        assert_eq!(
+            frozen_message_for("cx", commands),
+            "This base environment is managed by cx.\n\
+Create a new environment instead: conda create -n myenv\n\
+To install a plugin: conda plugins install -n base PACKAGE\n\
+To manage base: conda self --help"
+        );
+    }
+
+    #[test]
+    fn test_base_commands_with_conda_plugins_only() {
+        let commands = detect_with(&[("conda", "26.11.1")]);
+        assert_eq!(
+            commands,
+            BaseCommands {
+                conda_plugins: true,
+                conda_self: false,
+            }
+        );
+        assert_eq!(
+            frozen_message_for("cx", commands),
+            "This base environment is managed by cx.\n\
+Create a new environment instead: conda create -n myenv\n\
+To install a plugin: conda plugins install -n base PACKAGE"
+        );
+    }
+
+    #[test]
+    fn test_base_commands_with_older_conda() {
+        let commands = detect_with(&[("conda", "26.9.0"), ("conda-self", "0.4.0")]);
+        assert_eq!(
+            commands,
+            BaseCommands {
+                conda_plugins: false,
+                conda_self: true,
+            }
+        );
+        assert_eq!(
+            frozen_message_for("cx", commands),
+            "This base environment is managed by cx.\n\
+Create a new environment instead: conda create -n myenv\n\
+To manage base: conda self --help"
+        );
+
+        let commands = detect_with(&[("conda", "26.9.0")]);
+        assert_eq!(commands, BaseCommands::default());
+        assert_eq!(
+            frozen_message_for("cx", commands),
+            "This base environment is managed by cx.\n\
+Create a new environment instead: conda create -n myenv"
+        );
+    }
+
+    #[test]
+    fn test_base_commands_without_package_records() {
+        assert_eq!(detect_with(&[]), BaseCommands::default());
+
+        let tmp = TempDir::new().unwrap();
+        std::fs::create_dir_all(tmp.path().join("conda-meta")).unwrap();
+        std::fs::write(tmp.path().join("conda-meta").join("broken.json"), "{").unwrap();
+        assert_eq!(BaseCommands::detect(tmp.path()), BaseCommands::default());
+    }
 
     #[test]
     fn test_expand_env_vars_supports_posix_and_windows_forms() {

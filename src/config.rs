@@ -455,10 +455,12 @@ fn validate_ready_phase(meta: &PrefixMetadata) -> miette::Result<()> {
 
 /// Write a CEP 22 frozen marker to protect the base prefix from accidental
 /// modification. Users should create named environments for their work and
-/// let the distribution decide how base updates are performed.
+/// let the distribution decide how base updates are performed. Call it after
+/// the install: the message lists the base commands the prefix's packages offer.
 /// See: <https://conda.org/learn/ceps/cep-0022/>
 pub fn write_frozen(prefix: &Path) -> miette::Result<()> {
-    write_frozen_with_message(prefix, &policy::frozen_message())
+    let commands = policy::BaseCommands::detect(prefix);
+    write_frozen_with_message(prefix, &policy::frozen_message(commands))
 }
 
 pub(crate) fn write_frozen_with_message(prefix: &Path, message: &str) -> miette::Result<()> {
@@ -625,5 +627,17 @@ mod tests {
         let contents =
             std::fs::read_to_string(tmp.path().join("conda-meta").join("frozen")).unwrap();
         insta::assert_snapshot!("frozen", contents);
+    }
+
+    #[test]
+    fn test_write_frozen_lists_installed_base_commands() {
+        let tmp = TempDir::new().unwrap();
+        policy::write_test_package_record(tmp.path(), "conda", "26.11.0");
+        policy::write_test_package_record(tmp.path(), "conda-self", "0.4.0");
+        write_frozen(tmp.path()).unwrap();
+
+        let contents =
+            std::fs::read_to_string(tmp.path().join("conda-meta").join("frozen")).unwrap();
+        insta::assert_snapshot!("frozen_with_base_commands", contents);
     }
 }

@@ -2,6 +2,17 @@
 
 All notable changes to `conda-ship` are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Listed the supported commands for changing `base` in the CEP 22 frozen
+  marker: `conda plugins install -n base PACKAGE` when the bootstrapped prefix
+  has conda 26.11 or later, and `conda self --help` when it has conda-self.
+  The marker no longer repeats the `--override-frozen` hint that conda prints
+  after it. Fleet markers keep their reinstall hint. Only prefixes
+  bootstrapped after this release get the new text.
+
 ## 0.11.1 - 2026-10-09
 
 ### Fixed
